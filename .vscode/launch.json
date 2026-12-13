@@ -1,0 +1,36 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug: OrderMessageDispatcher",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build: OrderMessageDispatcher",
+      "program": "${workspaceFolder}/bin/Debug/net8.0/OrderMessageDispatcher.dll",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      // Integrated terminal (not the Debug Console) so the coloured output, Unicode timeline and Ctrl+C work.
+      "console": "integratedTerminal",
+      "stopAtEntry": false,
+      "justMyCode": true
+    },
+    {
+      // Same, but also logs the thread behind every line and each time a task pauses and resumes.
+      "name": "Debug: OrderMessageDispatcher (trace)",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build: OrderMessageDispatcher",
+      "program": "${workspaceFolder}/bin/Debug/net8.0/OrderMessageDispatcher.dll",
+      "args": ["--trace"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "stopAtEntry": false,
+      "justMyCode": true
+    },
+    {
+      "name": "Attach: .NET process",
+      "type": "coreclr",
+      "request": "attach"
+    }
+  ]
+}

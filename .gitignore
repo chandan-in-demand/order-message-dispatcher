@@ -1,0 +1,9 @@
+# .NET build output
+bin/
+obj/
+
+# IDE and OS files (.vscode/ is kept on purpose: it holds the shared build and debug setup)
+.vs/
+.idea/
+*.user
+.DS_Store
