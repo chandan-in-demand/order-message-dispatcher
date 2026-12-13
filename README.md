@@ -43,7 +43,32 @@ source queue ─► dispatcher ─ hash(OrderId) % 3 ─┬─► partition A �
   - Partitions are always completed in a `finally` block.
   - A crashed worker aborts routing instead of leaving the dispatcher blocked on a full channel.
 
-The full reasoning is in the comment at the top of [MessageDispatcher.cs](MessageDispatcher.cs). It covers why a per-order lock with competing consumers is *not* enough, which alternatives were considered, and the trade-offs.
+## Why this approach
+
+- **Ordering comes from the structure, not from locks.** A per-order lock with competing consumers gives mutual exclusion but not ordering. If two workers each take a message for Order 1, the Cancel can still get the lock first. Sending both messages to one single-reader queue makes the wrong order impossible.
+- **Parallelism is bounded and predictable.** Exactly `WorkerCount` messages are in flight at once, so the legacy system never receives more concurrent calls than you configure.
+- **It maps directly onto real message brokers.** Kafka partition keys and Azure Service Bus sessions work the same way, so moving from this in-memory simulation to a real bus doesn't change the design.
+
+The full reasoning, including the alternatives that were rejected, is in the comment at the top of [MessageDispatcher.cs](MessageDispatcher.cs).
+
+## How it scales
+
+**Within one process**
+
+- **Throughput grows with `WorkerCount`,** provided there are enough different orders to keep the workers busy. At an average of 300 ms per message, each worker handles about 3 messages a second. 3 workers give about 10 a second, and 30 workers about 100. Changing it is one setting in `DispatcherOptions`.
+- **Workers are cheap.** A waiting worker holds no thread (`async`/`await`), so even hundreds of workers cost little. The practical limit is how many concurrent calls the legacy system can handle, not threads.
+- **Memory is bounded.** At most `WorkerCount × PartitionCapacity` messages are buffered (3 × 100 = 300). Beyond that, back-pressure pauses the router, and the rest of the messages stay in the broker.
+- **The router isn't the bottleneck.** For each message it does a hash and an enqueue, which takes microseconds, against 100–500 ms of processing.
+
+**Limits**
+
+- **One order is always processed one message at a time.** The requirement itself rules out parallelism within an order, so throughput comes from having many different orders.
+- **Busy orders slow down their neighbours.** Orders that share a partition wait for each other, and a full partition pauses the router for everyone. To reduce this, use more partitions than workers, or a "sticky" router that pins an order to a worker only while it has messages in flight.
+
+**Across machines**
+
+- **Partition at the broker.** In-memory partitioning only orders messages within one process. With several instances, the broker does the partitioning: Service Bus sessions with `SessionId = OrderId`, or Kafka with `OrderId` as the message key. The broker gives each session or partition to one consumer at a time, and inside each instance the same per-partition loop applies unchanged.
+- **Resize with care.** Changing the partition count changes which partition each `OrderId` maps to. Drain in-flight messages first, or rely on the broker's rebalancing.
 
 ## If a Create fails
 
@@ -101,7 +126,5 @@ Timings vary between runs because each message takes a random 100–500 ms. The 
 
 ## Beyond this exercise (production notes)
 
-- **Scaling out.** In-memory partitioning only orders messages within one process. With several instances, partition at the broker instead (Service Bus sessions, Kafka message keys).
 - **Idempotency.** Brokers deliver at least once, so a Create can arrive twice. The handler should de-duplicate on the message ID.
 - **Durable failure state.** The blocked-order set and the dead-letter queue should be durable and should raise alerts.
-- **Hot keys.** Two busy orders that share a partition wait for each other. To reduce this, use more partitions than workers, or a "sticky" router.
